@@ -23,6 +23,7 @@ import {
   PROGRAMMATIC_LONGTAIL_GUIDES,
 } from '@/lib/rates/programmaticLicense';
 import { BLOG_POSTS } from '@/lib/blog/posts';
+import { fetchAllBlogs } from '@/lib/blog/api';
 
 const CONTENT_LAST_MODIFIED = new Date('2026-11-20');
 
@@ -30,8 +31,9 @@ const CONTENT_LAST_MODIFIED = new Date('2026-11-20');
 // Keeping false focuses Googlebot 100% on the core 75+ calculators and pillar blog guides.
 const INCLUDE_PROGRAMMATIC_ROUTES = false;
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = SITE_CONFIG.url;
+  const dynamicBlogs = await fetchAllBlogs(300).catch(() => BLOG_POSTS);
 
   const uniqueCorePaths = Array.from(
     new Set([
@@ -149,9 +151,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: route === '' ? 1.0 : route === '/about' || route === '/blog' || route === '/tools' ? 0.9 : 0.85,
   }));
 
-  const blogRoutes = BLOG_POSTS.map((post) => ({
+  const blogRoutes = dynamicBlogs.map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,
-    lastModified: new Date(post.publishedDate),
+    lastModified: new Date('updatedDate' in post ? post.updatedDate : post.publishedDate),
     changeFrequency: 'monthly' as const,
     priority: 0.8,
   }));

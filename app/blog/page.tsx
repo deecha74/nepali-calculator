@@ -1,8 +1,10 @@
 import React from 'react';
 import { Metadata } from 'next';
 import { constructMetadata, SITE_CONFIG } from '@/lib/seo/metadata';
-import { BLOG_POSTS } from '@/lib/blog/posts';
+import { fetchAllBlogs } from '@/lib/blog/api';
 import { BlogIndexClient } from '@/components/blog/BlogIndexClient';
+
+export const revalidate = 60;
 
 export const metadata: Metadata = constructMetadata({
   title: "Calculator Guides & Financial Rules of Nepal | Nepali Calc Blog",
@@ -18,7 +20,9 @@ export const metadata: Metadata = constructMetadata({
   ]
 });
 
-export default function BlogPage() {
+export default async function BlogPage() {
+  const posts = await fetchAllBlogs(60);
+
   const blogSchema = {
     '@context': 'https://schema.org',
     '@type': 'Blog',
@@ -30,10 +34,10 @@ export default function BlogPage() {
       name: 'Nepali Calc',
       url: SITE_CONFIG.url,
     },
-    blogPost: BLOG_POSTS.map((post) => ({
+    blogPost: posts.map((post) => ({
       '@type': 'BlogPosting',
       headline: post.title,
-      alternativeHeadline: post.titleNep,
+      alternativeHeadline: post.titleNep || post.title,
       description: post.excerpt,
       url: `${SITE_CONFIG.url}/blog/${post.slug}`,
       datePublished: post.publishedDate,
@@ -46,7 +50,7 @@ export default function BlogPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(blogSchema) }}
       />
-      <BlogIndexClient />
+      <BlogIndexClient posts={posts} />
     </>
   );
 }

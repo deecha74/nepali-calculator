@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Search,
@@ -14,39 +14,70 @@ import {
   ShieldCheck,
   Zap
 } from 'lucide-react';
-import { BLOG_POSTS, BlogPost } from '@/lib/blog/posts';
+import type { DynamicBlogPost } from '@/lib/blog/api';
 import { useLanguage } from '@/components/LanguageContext';
 import { ShareModal } from '@/components/blog/ShareModal';
 
-export function BlogIndexClient() {
+interface BlogIndexClientProps {
+  posts: DynamicBlogPost[];
+}
+
+const CATEGORY_TRANSLATIONS: Record<string, string> = {
+  'All': 'सबै',
+  'Tax & Law': 'कर तथा ऐन',
+  'Banking & Loans': 'बैंकिङ तथा ऋण',
+  'Gold & Wealth': 'सुन, चाँदी र सम्पत्ति',
+  'Land & Real Estate': 'जग्गा तथा नापी',
+  'Citizen Services': 'नागरिक सेवा',
+  'Utilities & Daily': 'दैनिक तथा युटिलिटी',
+};
+
+export function BlogIndexClient({ posts }: BlogIndexClientProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeSharePost, setActiveSharePost] = useState<BlogPost | null>(null);
+  const [activeSharePost, setActiveSharePost] = useState<DynamicBlogPost | null>(null);
   const { language, t } = useLanguage();
 
-  const handleOpenShare = (e: React.MouseEvent, post: BlogPost) => {
+  const handleOpenShare = (e: React.MouseEvent, post: DynamicBlogPost) => {
     e.preventDefault();
     e.stopPropagation();
     setActiveSharePost(post);
   };
 
-  const categories = [
-    { key: 'All', en: 'All', ne: 'सबै' },
-    { key: 'Tax & Law', en: 'Tax & Law', ne: 'कर तथा ऐन' },
-    { key: 'Banking & Loans', en: 'Banking & Loans', ne: 'बैंकिङ तथा ऋण' },
-    { key: 'Gold & Wealth', en: 'Gold & Wealth', ne: 'सुन, चाँदी र सम्पत्ति' },
-    { key: 'Land & Real Estate', en: 'Land & Real Estate', ne: 'जग्गा तथा नापी' },
-    { key: 'Citizen Services', en: 'Citizen Services', ne: 'नागरिक सेवा' },
-    { key: 'Utilities & Daily', en: 'Utilities & Daily', ne: 'दैनिक तथा युटिलिटी' },
-  ];
+  const categories = useMemo(() => {
+    const preferredOrder = [
+      'Tax & Law',
+      'Banking & Loans',
+      'Gold & Wealth',
+      'Land & Real Estate',
+      'Citizen Services',
+      'Utilities & Daily',
+    ];
+    const present = Array.from(new Set(posts.map((p) => p.category).filter(Boolean)));
+    const sorted = [
+      ...preferredOrder.filter((c) => present.includes(c)),
+      ...present.filter((c) => !preferredOrder.includes(c)),
+    ];
 
-  const filteredPosts = BLOG_POSTS.filter(post => {
+    return [
+      { key: 'All', en: 'All', ne: 'सबै' },
+      ...sorted.map((cat) => ({
+        key: cat,
+        en: cat,
+        ne: CATEGORY_TRANSLATIONS[cat] || cat,
+      })),
+    ];
+  }, [posts]);
+
+  const filteredPosts = posts.filter((post) => {
     const matchesCategory = selectedCategory === 'All' || post.category === selectedCategory;
-    const matchesSearch = searchQuery.trim() === '' ||
-      post.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      post.titleNep.includes(searchQuery) ||
-      post.excerpt.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      post.keywords.some(k => k.toLowerCase().includes(searchQuery.toLowerCase()));
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      q === '' ||
+      post.title.toLowerCase().includes(q) ||
+      (post.titleNep && post.titleNep.includes(searchQuery)) ||
+      post.excerpt.toLowerCase().includes(q) ||
+      post.keywords.some((k) => k.toLowerCase().includes(q));
 
     return matchesCategory && matchesSearch;
   });
@@ -54,6 +85,7 @@ export function BlogIndexClient() {
   const getCategoryConfig = (cat: string) => {
     switch (cat) {
       case 'Tax & Law':
+      case 'Tax':
         return {
           gradient: 'linear-gradient(135deg, #881337 0%, #be123c 45%, #f43f5e 100%)',
           accentColor: '#be123c',
@@ -149,8 +181,6 @@ export function BlogIndexClient() {
             {t('Official Calculator Guides & Financial Rules of Nepal', 'नेपालका आधिकारिक क्यालकुलेटर निर्देशिका र वित्तीय नियमहरू')}
           </h1>
 
-
-
           {/* Search Bar */}
           <div style={{ maxWidth: '540px', margin: '0 auto', position: 'relative' }}>
             <Search size={18} color="#64748b" style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)' }} />
@@ -232,6 +262,8 @@ export function BlogIndexClient() {
               {filteredPosts.map((post) => {
                 const config = getCategoryConfig(post.category);
                 const WatermarkIcon = config.Icon;
+                const displayTitle = language === 'ne' && post.titleNep ? post.titleNep : post.title;
+                const displayExcerpt = language === 'ne' && post.excerptNep ? post.excerptNep : post.excerpt;
 
                 return (
                   <article key={post.slug} className="blog-guide-card">
@@ -264,18 +296,18 @@ export function BlogIndexClient() {
                       </button>
                     </div>
 
-                    {/* Card Content Body strictly in selected language */}
+                    {/* Card Content Body */}
                     <div className="blog-card-body">
                       {/* Title */}
                       <Link href={`/blog/${post.slug}`} style={{ textDecoration: 'none' }}>
                         <h2 className="blog-card-title">
-                          {language === 'ne' ? post.titleNep : post.title}
+                          {displayTitle}
                         </h2>
                       </Link>
 
                       {/* Excerpt */}
                       <p className="blog-card-excerpt">
-                        {language === 'ne' ? post.excerptNep : post.excerpt}
+                        {displayExcerpt}
                       </p>
                     </div>
 
@@ -312,9 +344,9 @@ export function BlogIndexClient() {
         <ShareModal
           isOpen={!!activeSharePost}
           onClose={() => setActiveSharePost(null)}
-          title={language === 'ne' ? activeSharePost.titleNep : activeSharePost.title}
+          title={language === 'ne' && activeSharePost.titleNep ? activeSharePost.titleNep : activeSharePost.title}
           url={typeof window !== 'undefined' ? `${window.location.origin}/blog/${activeSharePost.slug}` : `https://nepalicalc.com/blog/${activeSharePost.slug}`}
-          excerpt={language === 'ne' ? activeSharePost.excerptNep : activeSharePost.excerpt}
+          excerpt={language === 'ne' && activeSharePost.excerptNep ? activeSharePost.excerptNep : activeSharePost.excerpt}
           category={activeSharePost.category}
         />
       )}
@@ -322,4 +354,3 @@ export function BlogIndexClient() {
     </div>
   );
 }
-

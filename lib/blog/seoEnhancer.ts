@@ -58,11 +58,37 @@ export function getRelatedBlogPosts(
   return selected;
 }
 
+export interface BlogPostLinkable {
+  slug: string;
+  title: string;
+  excerpt: string;
+  excerptNep?: string;
+  category: string;
+  toolLink: {
+    title: string;
+    href: string;
+  };
+  keyTakeaways?: string[];
+  content?: {
+    intro?: string;
+    keyTakeaways?: string[];
+    sections?: {
+      heading: string;
+      body: string;
+      table?: {
+        headers: string[];
+        rows: string[][];
+      };
+      tip?: string;
+    }[];
+  };
+}
+
 /**
  * Maps each blog post to relevant Programmatic SEO (pSEO) and interactive calculator hubs
- * so all 60 blog posts pass contextual internal link equity to programmatic pages.
+ * so all blog posts pass contextual internal link equity to programmatic pages.
  */
-export function getProgrammaticClusterLinksForPost(post: BlogPost): ContextualClusterLink[] {
+export function getProgrammaticClusterLinksForPost(post: BlogPostLinkable): ContextualClusterLink[] {
   const href = post.toolLink.href;
 
   if (href === '/tax' || href === '/salary' || post.category === 'Tax & Law') {

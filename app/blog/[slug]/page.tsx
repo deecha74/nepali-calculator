@@ -16,11 +16,13 @@ import {
   Compass, 
   Zap
 } from 'lucide-react';
-import { BLOG_POSTS } from '@/lib/blog/posts';
 import {
-  getBlogPostFaqs,
+  fetchAllBlogs,
+  fetchBlogBySlug,
+  getRelatedDynamicPosts,
+} from '@/lib/blog/api';
+import {
   getProgrammaticClusterLinksForPost,
-  getRelatedBlogPosts,
 } from '@/lib/blog/seoEnhancer';
 import { constructMetadata, SITE_CONFIG } from '@/lib/seo/metadata';
 import { ShareButton } from '@/components/blog/ShareButton';
@@ -51,16 +53,18 @@ interface PageProps {
 }
 
 export const dynamicParams = true;
+export const revalidate = 60;
 
 export async function generateStaticParams() {
-  return BLOG_POSTS.map((post) => ({
+  const posts = await fetchAllBlogs(60);
+  return posts.map((post) => ({
     slug: post.slug,
   }));
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const post = BLOG_POSTS.find((p) => p.slug === slug);
+  const post = await fetchBlogBySlug(slug, 60);
 
   if (!post) {
     return {
@@ -68,26 +72,40 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
+  const metaTitle = post.metaTitle?.trim() || `${post.title} | Nepali Calc Guide`;
+  const metaDesc = post.metaDescription?.trim() || (post.titleNep ? `${post.excerpt} (${post.titleNep})` : post.excerpt);
+
   return constructMetadata({
-    title: `${post.title} | Nepali Calc Guide`,
-    description: `${post.excerpt} (${post.titleNep})`,
+    title: metaTitle,
+    description: metaDesc,
     path: `/blog/${post.slug}`,
-    keywords: [...post.keywords, post.titleNep, post.category],
+    keywords: [...post.keywords, ...(post.titleNep ? [post.titleNep] : []), post.category],
   });
 }
 
 export default async function BlogPostPage({ params }: PageProps) {
   const { slug } = await params;
-  const post = BLOG_POSTS.find((p) => p.slug === slug);
+  const [post, allPosts] = await Promise.all([
+    fetchBlogBySlug(slug, 60),
+    fetchAllBlogs(60),
+  ]);
 
   if (!post) {
     notFound();
   }
 
   const authoritySource = getAuthorityForCategory(post.category);
-  const relatedPosts = getRelatedBlogPosts(post, BLOG_POSTS, 6);
+  const relatedPosts = getRelatedDynamicPosts(post, allPosts, 6);
   const clusterLinks = getProgrammaticClusterLinksForPost(post);
-  const faqs = getBlogPostFaqs(post, authoritySource);
+  const faqs =
+    post.faqs.length > 0
+      ? post.faqs
+      : [
+          {
+            question: `What is the official rule for ${post.title.replace(/\s*\|.*$/, '')}?`,
+            answer: `${post.excerpt} (${authoritySource})`,
+          },
+        ];
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -96,12 +114,12 @@ export default async function BlogPostPage({ params }: PageProps) {
         '@type': 'BlogPosting',
         '@id': `${SITE_CONFIG.url}/blog/${post.slug}#article`,
         headline: post.title,
-        alternativeHeadline: post.titleNep,
+        alternativeHeadline: post.titleNep || post.title,
         description: post.excerpt,
-        keywords: [...post.keywords, post.titleNep, post.category].join(', '),
+        keywords: [...post.keywords, ...(post.titleNep ? [post.titleNep] : []), post.category].join(', '),
         datePublished: post.publishedDate,
-        dateModified: post.publishedDate,
-        inLanguage: ['en-NP', 'ne-NP'],
+        dateModified: post.updatedDate || post.publishedDate,
+        inLanguage: post.titleNep ? ['en-NP', 'ne-NP'] : ['en-NP'],
         author: {
           '@type': 'Person',
           name: post.author.name,
@@ -291,142 +309,55 @@ export default async function BlogPostPage({ params }: PageProps) {
         <AEOAnswerBox
           question={`Official Rule & Calculation Summary: ${post.title}`}
           directAnswer={post.excerpt}
-          keyFacts={post.content.keyTakeaways.slice(0, 4)}
+          keyFacts={post.keyTakeaways.slice(0, 4)}
           authoritySource={getAuthorityForCategory(post.category)}
           citationUrl={`${SITE_CONFIG.url}/blog/${post.slug}`}
           sourceTitle={post.title}
         />
 
-        {/* Intro */}
-        <p style={{ fontSize: '16px', color: '#334155', lineHeight: 1.8, marginBottom: '32px' }}>
-          {post.content.intro}
-        </p>
+        {/* Featured Image if provided by API */}
+        {post.image && (
+          <div style={{ marginBottom: '28px', borderRadius: '16px', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
+            <img
+              src={post.image}
+              alt={post.imageAlt}
+              style={{ width: '100%', maxHeight: '420px', objectFit: 'cover', display: 'block' }}
+            />
+          </div>
+        )}
 
         {/* Key Takeaways Callout Card */}
-        <div 
-          style={{ 
-            backgroundColor: '#f8fafc', 
-            border: '1.5px solid #cbd5e1', 
-            borderRadius: '16px', 
-            padding: '24px', 
-            marginBottom: '40px' 
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '15px', fontWeight: 900, color: '#0f172a', marginBottom: '14px' }}>
-            <Sparkles size={18} color="#d97706" />
-            <span>Key Takeaways & Summary</span>
+        {post.keyTakeaways.length > 0 && (
+          <div 
+            style={{ 
+              backgroundColor: '#f8fafc', 
+              border: '1.5px solid #cbd5e1', 
+              borderRadius: '16px', 
+              padding: '24px', 
+              marginBottom: '40px' 
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '15px', fontWeight: 900, color: '#0f172a', marginBottom: '14px' }}>
+              <Sparkles size={18} color="#d97706" />
+              <span>Key Takeaways & Summary</span>
+            </div>
+
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {post.keyTakeaways.map((point, idx) => (
+                <li key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '14px', color: '#334155', lineHeight: 1.6 }}>
+                  <CheckCircle2 size={16} color="#059669" style={{ flexShrink: 0, marginTop: '3px' }} />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
           </div>
+        )}
 
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {post.content.keyTakeaways.map((point, idx) => (
-              <li key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '14px', color: '#334155', lineHeight: 1.6 }}>
-                <CheckCircle2 size={16} color="#059669" style={{ flexShrink: 0, marginTop: '3px' }} />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* Dynamic Sections */}
-        {post.content.sections.map((section, idx) => (
-          <section key={idx} style={{ marginBottom: '40px' }}>
-            <h2 style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a', marginBottom: '14px', lineHeight: 1.3 }}>
-              {section.heading}
-            </h2>
-
-            <p style={{ fontSize: '15.5px', color: '#334155', lineHeight: 1.8, marginBottom: '16px' }}>
-              {section.body}
-            </p>
-
-            {/* Optional Table */}
-            {section.table && (
-              <div className="guide-table-wrapper" style={{ overflowX: 'auto', margin: '20px 0', border: '1px solid #e2e8f0', borderRadius: '12px', WebkitOverflowScrolling: 'touch' }}>
-                <table style={{ width: '100%', minWidth: '460px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13.5px' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1px solid #cbd5e1' }}>
-                      {section.table.headers.map((h, i) => (
-                        <th key={i} style={{ padding: '12px 16px', fontWeight: 800, color: '#0f172a' }}>
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {section.table.rows.map((row, rIdx) => (
-                      <tr key={rIdx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: rIdx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
-                        {row.map((cell, cIdx) => (
-                          <td key={cIdx} style={{ padding: '12px 16px', color: '#334155', fontWeight: cIdx === 0 ? 700 : 500 }}>
-                            {cell}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Tip Alert */}
-            {section.tip && (
-              <div 
-                style={{ 
-                  backgroundColor: '#fef3c7', 
-                  borderLeft: '4px solid #d97706', 
-                  padding: '14px 18px', 
-                  borderRadius: '0 10px 10px 0', 
-                  margin: '20px 0',
-                  fontSize: '13.5px',
-                  color: '#92400e',
-                  lineHeight: 1.6
-                }}
-              >
-                <strong>💡 Pro Tip: </strong>{section.tip}
-              </div>
-            )}
-
-            {/* Contextual Resource Links / Dofollow Backlinks */}
-            {section.links && section.links.length > 0 && (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-                  gap: '12px',
-                  margin: '20px 0',
-                }}
-              >
-                {section.links.map((item, lIdx) => (
-                  <a
-                    key={lIdx}
-                    href={item.href}
-                    target={item.href.startsWith('http') ? '_blank' : undefined}
-                    rel={item.href.startsWith('http') ? 'noopener' : undefined}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      padding: '14px 16px',
-                      borderRadius: '12px',
-                      backgroundColor: '#f8fafc',
-                      border: '1.5px solid #cbd5e1',
-                      textDecoration: 'none',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                      <span style={{ fontSize: '14px', fontWeight: 800, color: '#003893' }}>{item.label}</span>
-                      <ArrowRight size={15} color="#003893" />
-                    </div>
-                    {item.description && (
-                      <span style={{ fontSize: '12.5px', color: '#475569', marginTop: '6px', lineHeight: 1.5 }}>
-                        {item.description}
-                      </span>
-                    )}
-                  </a>
-                ))}
-              </div>
-            )}
-          </section>
-        ))}
+        {/* Dynamic HTML Content from Blog API */}
+        <div
+          className="blog-prose-content"
+          dangerouslySetInnerHTML={{ __html: post.contentHtml }}
+        />
 
         {/* Contextual Programmatic SEO & Related Calculators Hub */}
         {clusterLinks.length > 0 && (
@@ -500,16 +431,6 @@ export default async function BlogPostPage({ params }: PageProps) {
             </div>
           </section>
         )}
-
-        {/* Conclusion */}
-        <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '28px', marginTop: '36px' }}>
-          <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', marginBottom: '12px' }}>
-            Final Thoughts
-          </h3>
-          <p style={{ fontSize: '15.5px', color: '#334155', lineHeight: 1.8, marginBottom: '24px' }}>
-            {post.content.conclusion}
-          </p>
-        </div>
 
         {/* Return to Tool Action */}
         <div 
